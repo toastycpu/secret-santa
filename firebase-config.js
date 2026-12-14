@@ -1,12 +1,14 @@
-// Import the functions you need from the SDKs you need
-import { initializeApp } from "firebase/app";
-import { getAnalytics } from "firebase/analytics";
-// TODO: Add SDKs for Firebase products that you want to use
-// https://firebase.google.com/docs/web/setup#available-libraries
+// ============================================================
+// Your Firebase project's settings.
+//
+// Only the values go here - script.js does the importing and starting.
+// The "export" word lets script.js load these settings.
+//
+// These values are NOT secret: every Firebase website shares them.
+// What protects your data is the security rules (see database.rules.json).
+// ============================================================
 
-// Your web app's Firebase configuration
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: "AIzaSyD81RDcVi3h24oqNT4Ij7goir4o4hpAGKg",
   authDomain: "secret-santa-931ee.firebaseapp.com",
   databaseURL: "https://secret-santa-931ee-default-rtdb.firebaseio.com",
@@ -14,9 +16,5 @@ const firebaseConfig = {
   storageBucket: "secret-santa-931ee.firebasestorage.app",
   messagingSenderId: "165839300471",
   appId: "1:165839300471:web:9ee90ebc3ae6d7154c6372",
-  measurementId: "G-ZBJMPXBTD9"
+  measurementId: "G-ZBJMPXBTD9",
 };
-
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
-const analytics = getAnalytics(app);

@@ -9,13 +9,14 @@
 //                                                            "secret" is the drawn name, disguised)
 //
 // Everyone is signed in "anonymously" (no account needed) so each
-// browser gets its own id (uid). The organizer signs in with Google.
+// browser gets its own id (uid). The organizer signs in with an email and
+// password (an account made by hand in the Firebase console).
 // ============================================================
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
   getAuth, signInAnonymously, onAuthStateChanged,
-  GoogleAuthProvider, linkWithPopup, signInWithPopup,
+  signInWithEmailAndPassword, signOut,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
   getDatabase, ref, onValue, set, update, remove, runTransaction,
@@ -201,7 +202,8 @@ function render() {
 
 function renderAdmin() {
   $("admin").hidden = !isAdmin;
-  $("organizerLogin").hidden = isAdmin;
+  if (isAdmin) $("organizerLogin").hidden = true;
+  else if ($("loginForm").hidden) $("organizerLogin").hidden = false;
   if (!isAdmin) return;
 
   const total = people.length;
@@ -363,33 +365,50 @@ $("stage").addEventListener("click", (event) => {
   }
 });
 
-// ---------- Organizer: sign in with Google ----------
+// ---------- Organizer: sign in with email + password ----------
 
-$("organizerLogin").addEventListener("click", async () => {
-  const provider = new GoogleAuthProvider();
-  showMessage("");
+// "Organizer sign in" link -> show the form
+$("organizerLogin").addEventListener("click", () => {
+  $("loginForm").hidden = false;
+  $("organizerLogin").hidden = true;
+  $("loginEmail").focus();
+});
+
+$("loginCancel").addEventListener("click", () => {
+  $("loginForm").hidden = true;
+  $("organizerLogin").hidden = false;
+});
+
+$("loginForm").addEventListener("submit", async (event) => {
+  event.preventDefault(); // stop the browser from reloading the page
+  const email = $("loginEmail").value.trim();
+  const password = $("loginPass").value;
+  showMessage("Signing in…");
   try {
-    // Turn this browser's anonymous account into a Google one (keeps the same uid,
-    // so if the organizer already picked their name, they don't lose it).
-    // Firebase does NOT announce this as a new sign-in, so we update the page ourselves.
-    const result = await linkWithPopup(auth.currentUser, provider);
+    const result = await signInWithEmailAndPassword(auth, email, password);
+    $("loginForm").reset();
+    $("loginForm").hidden = true;
+    showMessage("");
     handleUser(result.user);
   } catch (e) {
-    if (e.code === "auth/credential-already-in-use" || e.code === "auth/provider-already-linked") {
-      // This Google account was already used here before: just sign in with it
-      try {
-        const result = await signInWithPopup(auth, provider);
-        handleUser(result.user);
-      } catch (e2) {
-        showMessage("Sign-in did not work (" + (e2.code || e2.message) + ").");
-      }
-    } else if (e.code === "auth/popup-blocked") {
-      showMessage("Your browser blocked the sign-in window. Allow pop-ups for this site and try again.");
-    } else if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") {
+    if (e.code === "auth/invalid-credential" || e.code === "auth/wrong-password" ||
+        e.code === "auth/user-not-found" || e.code === "auth/invalid-email") {
+      showMessage("Wrong email or password.");
+    } else if (e.code === "auth/operation-not-allowed") {
+      showMessage("Email/Password sign-in is turned off in Firebase (Authentication → Sign-in method).");
+    } else if (e.code === "auth/too-many-requests") {
+      showMessage("Too many tries. Wait a few minutes and try again.");
+    } else {
       // Show the error code so we can tell what went wrong
       showMessage("Sign-in did not work (" + (e.code || e.message) + ").");
     }
   }
+});
+
+// Sign out -> back to being an anonymous family member
+$("signOutBtn").addEventListener("click", async () => {
+  await signOut(auth); // onAuthStateChanged then signs in anonymously again
+  showMessage("Signed out.");
 });
 
 // ---------- Organizer: edit / remove ----------
@@ -545,7 +564,7 @@ function start() {
 function handleUser(user) {
   const uidChanged = uid !== user.uid;
   uid = user.uid;
-  // Anyone signed in with Google sees the organizer tools.
+  // Anyone signed in with email + password sees the organizer tools.
   // The security rules make sure only YOUR email can actually change anything.
   isAdmin = !user.isAnonymous;
 

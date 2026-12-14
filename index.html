@@ -101,6 +101,7 @@
 
       <div class="btns" style="margin-top:28px">
         <button type="button" class="ghost" id="resetBtn">Put every name back in the hat</button>
+        <button type="button" class="ghost" id="signOutBtn">Sign out</button>
       </div>
       <div class="confirm" id="resetBox" hidden>
         <p style="margin:0 0 10px">This clears every draw so the whole family draws again. Are you sure?</p>
@@ -115,6 +116,18 @@
   <!-- Small sign-in link for the organizer (hidden once signed in) -->
   <footer class="wrap" style="padding:0 16px 32px">
     <button type="button" class="linky" id="organizerLogin">Organizer sign in</button>
+
+    <!-- Email + password form, shown when the link above is clicked -->
+    <form id="loginForm" class="login" hidden>
+      <label for="loginEmail">Email</label>
+      <input id="loginEmail" type="email" autocomplete="username" required>
+      <label for="loginPass">Password</label>
+      <input id="loginPass" type="password" autocomplete="current-password" required>
+      <div class="btns">
+        <button type="submit">Sign in</button>
+        <button type="button" class="ghost" id="loginCancel">Cancel</button>
+      </div>
+    </form>
   </footer>
 
   <!-- Our behaviour. type="module" lets script.js load Firebase with "import". -->

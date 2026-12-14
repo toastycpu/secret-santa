@@ -312,6 +312,13 @@ textarea {
   resize: vertical;
 }
 
+/* Organizer sign-in form at the bottom */
+.login {
+  max-width: 360px;
+  margin: 8px auto 0;
+  text-align: left;
+}
+
 /* "Are you sure?" box for the reset */
 .confirm {
   background: #5a1220;

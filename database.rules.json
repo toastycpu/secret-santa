@@ -2,7 +2,7 @@
   "rules": {
     "people": {
       ".read": "auth != null",
-      ".write": "auth != null && auth.token.email == 'lindaestra2002@gmail.com'"
+      ".write": "auth != null && auth.token.email == 'ORGANIZER_EMAIL_HERE'"
     },
     "hat": {
       ".read": "auth != null",

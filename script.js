@@ -367,19 +367,27 @@ $("stage").addEventListener("click", (event) => {
 
 $("organizerLogin").addEventListener("click", async () => {
   const provider = new GoogleAuthProvider();
+  showMessage("");
   try {
     // Turn this browser's anonymous account into a Google one (keeps the same uid,
-    // so if the organizer already picked their name, they don't lose it)
-    await linkWithPopup(auth.currentUser, provider);
+    // so if the organizer already picked their name, they don't lose it).
+    // Firebase does NOT announce this as a new sign-in, so we update the page ourselves.
+    const result = await linkWithPopup(auth.currentUser, provider);
+    handleUser(result.user);
   } catch (e) {
     if (e.code === "auth/credential-already-in-use" || e.code === "auth/provider-already-linked") {
+      // This Google account was already used here before: just sign in with it
       try {
-        await signInWithPopup(auth, provider);
+        const result = await signInWithPopup(auth, provider);
+        handleUser(result.user);
       } catch (e2) {
-        showMessage("Sign-in did not work. Please try again.");
+        showMessage("Sign-in did not work (" + (e2.code || e2.message) + ").");
       }
-    } else if (e.code !== "auth/popup-closed-by-user") {
-      showMessage("Sign-in did not work. Please try again.");
+    } else if (e.code === "auth/popup-blocked") {
+      showMessage("Your browser blocked the sign-in window. Allow pop-ups for this site and try again.");
+    } else if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") {
+      // Show the error code so we can tell what went wrong
+      showMessage("Sign-in did not work (" + (e.code || e.message) + ").");
     }
   }
 });
@@ -529,20 +537,24 @@ function start() {
       });
       return;
     }
-
-    const uidChanged = uid !== user.uid;
-    uid = user.uid;
-    // Anyone signed in with Google sees the organizer tools.
-    // The security rules make sure only YOUR email can actually change anything.
-    isAdmin = !user.isAnonymous;
-
-    startListening();
-    if (uidChanged) {
-      loaded.mine = false;
-      listenToMine();
-    }
-    render();
+    handleUser(user);
   });
+}
+
+// Updates the page for whoever is signed in now
+function handleUser(user) {
+  const uidChanged = uid !== user.uid;
+  uid = user.uid;
+  // Anyone signed in with Google sees the organizer tools.
+  // The security rules make sure only YOUR email can actually change anything.
+  isAdmin = !user.isAnonymous;
+
+  startListening();
+  if (uidChanged) {
+    loaded.mine = false;
+    listenToMine();
+  }
+  render();
 }
 
 start();

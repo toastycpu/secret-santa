@@ -1,12 +1,12 @@
 // ============================================================
-// Family Secret Santa - behaviour (Firebase version)
+// Family Secret Santa - behaviour (Firebase Realtime Database version)
 //
-// Where the data lives (Firestore database):
-//   people/<id>     -> { name, order }              one doc per person (organizer edits)
-//   hat/state       -> { round, taken: [ids], drew: { personId: uid } }
-//                      the shared hat: which names are gone, who has drawn
-//   results/<uid>   -> { me, secret, round }        MY private slip (only I can read it;
-//                                                   "secret" is the drawn name, disguised)
+// Where the data lives (Realtime Database, one big tree of data):
+//   people/<id>    -> { name, order }                        one entry per person (organizer edits)
+//   hat            -> { round, taken: {id: true}, drew: {personId: uid} }
+//                     the shared hat: which names are gone, who has drawn
+//   results/<uid>  -> { me, secret, round }                  MY private slip (only I can read it;
+//                                                            "secret" is the drawn name, disguised)
 //
 // Everyone is signed in "anonymously" (no account needed) so each
 // browser gets its own id (uid). The organizer signs in with Google.
@@ -18,9 +18,8 @@ import {
   GoogleAuthProvider, linkWithPopup, signInWithPopup,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
-  getFirestore, collection, doc, onSnapshot,
-  setDoc, updateDoc, deleteDoc, runTransaction,
-} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+  getDatabase, ref, onValue, set, update, remove, runTransaction,
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
 import { firebaseConfig } from "./firebase-config.js";
 
 // ---------- Small helpers ----------
@@ -58,12 +57,12 @@ function unhideName(secret) {
 
 // ---------- State (everything the page knows right now) ----------
 
-let fs = null;          // the Firestore database
+let db = null;          // the Realtime Database
 let auth = null;        // Firebase sign-in
 let uid = null;         // the id of this browser / person
 let isAdmin = false;    // true once the organizer signed in with Google
 let people = [];        // [{ id, name, order }, ...]
-let hat = { round: 1, taken: [], drew: {} };
+let hat = { round: 1, taken: {}, drew: {} };
 let myData = {};        // my private slip: { me, target, round }
 let busy = false;       // true while a draw or save is happening
 let editId = null;      // which person the organizer is editing
@@ -82,7 +81,7 @@ function nameOf(id) {
 }
 
 function isTaken(id) {
-  return hat.taken.includes(id);
+  return !!hat.taken[id];
 }
 
 // ---------- Drawing the slips in the hat ----------
@@ -241,7 +240,7 @@ function makeId(name) {
 
 async function saveMine(data) {
   myData = data;
-  await setDoc(doc(fs, "results", uid), data);
+  await set(ref(db, "results/" + uid), data);
 }
 
 // "Who are you?" -> I tapped my name
@@ -264,8 +263,8 @@ async function chooseMe(personId) {
 
 // ---------- The draw! ----------
 // A "transaction" reads the hat and changes it in one go. If two people
-// draw at the same moment, Firebase makes one of them wait and try again,
-// so the same name can never be drawn twice.
+// draw at the same moment, Firebase makes one of them try again with the
+// newest hat, so the same name can never be drawn twice.
 
 async function drawName() {
   if (busy) return;
@@ -280,21 +279,30 @@ async function drawName() {
   hatPic.classList.add("shake");
 
   const me = myData.me;
-  const hatRef = doc(fs, "hat", "state");
+  let pick = null;      // the name drawn (set inside the transaction)
+  let round = 1;
+  let failReason = "";  // why the draw stopped, if it did
 
   try {
-    const result = await runTransaction(fs, async (tx) => {
-      const snap = await tx.get(hatRef);
-      const h = snap.exists() ? snap.data() : {};
-      const round = h.round || 1;
-      const takenNow = h.taken || [];
+    const result = await runTransaction(ref(db, "hat"), (current) => {
+      // This function may run more than once (Firebase re-runs it if the
+      // hat changed meanwhile), so it must start fresh every time.
+      pick = null;
+      failReason = "";
+
+      const h = current || {};
+      round = h.round || 1;
+      const takenNow = h.taken || {};
       const drewNow = h.drew || {};
 
-      if (drewNow[me] && drewNow[me] !== uid) throw new Error("claimed");
+      if (drewNow[me] && drewNow[me] !== uid) {
+        failReason = "claimed";
+        return; // returning nothing cancels the transaction
+      }
 
       // Names I can draw: still in the hat and not me
       let options = people
-        .filter((p) => !takenNow.includes(p.id) && p.id !== me)
+        .filter((p) => !takenNow[p.id] && p.id !== me)
         .map((p) => p.id);
 
       // If only ONE other person still has to draw, and their name is in the hat,
@@ -305,35 +313,34 @@ async function drawName() {
       }
 
       if (options.length === 0) {
-        const anyLeft = people.some((p) => !takenNow.includes(p.id));
-        throw new Error(anyLeft ? "onlyme" : "empty");
+        failReason = people.some((p) => !takenNow[p.id]) ? "onlyme" : "empty";
+        return;
       }
 
       // Pick a random slip
-      const pick = options[Math.floor(Math.random() * options.length)];
+      pick = options[Math.floor(Math.random() * options.length)];
 
-      // Put the drawn name back in the list at a random spot, so the order
-      // of the list doesn't give away who drew it
-      const newTaken = [...takenNow];
-      newTaken.splice(Math.floor(Math.random() * (newTaken.length + 1)), 0, pick);
-
-      tx.set(hatRef, {
+      return {
         round: round,
-        taken: newTaken,
+        taken: { ...takenNow, [pick]: true },
         drew: { ...drewNow, [me]: uid },
-      });
-      // My slip is saved disguised (see hideName)
-      tx.set(doc(fs, "results", uid), { me: me, secret: hideName(pick), round: round });
-      return { pick, round };
+      };
     });
 
-    myData = { me: me, target: result.pick, round: result.round };
-    justDrew = true;
+    if (result.committed && pick) {
+      // Save my slip, disguised (see hideName)
+      await set(ref(db, "results/" + uid), { me: me, secret: hideName(pick), round: round });
+      myData = { me: me, target: pick, round: round };
+      justDrew = true;
+    } else if (failReason === "claimed") {
+      showMessage("Someone already drew as " + nameOf(me) + ".");
+    } else if (failReason === "onlyme") {
+      showMessage("Only your own name is left in the hat! Ask the organizer to start over.");
+    } else if (failReason === "empty") {
+      showMessage("The hat is empty!");
+    }
   } catch (e) {
-    if (e.message === "claimed") showMessage("Someone already drew as " + nameOf(me) + ".");
-    else if (e.message === "onlyme") showMessage("Only your own name is left in the hat! Ask the organizer to start over.");
-    else if (e.message === "empty") showMessage("The hat is empty!");
-    else showMessage("The hat got stuck. Please try again.");
+    showMessage("The hat got stuck. Please try again.");
   }
 
   busy = false;
@@ -370,13 +377,9 @@ $("organizerLogin").addEventListener("click", async () => {
         await signInWithPopup(auth, provider);
       } catch (e2) {
         showMessage("Sign-in did not work. Please try again.");
-        return;
       }
     } else if (e.code !== "auth/popup-closed-by-user") {
       showMessage("Sign-in did not work. Please try again.");
-      return;
-    } else {
-      return;
     }
   }
 });
@@ -401,7 +404,7 @@ $("list").addEventListener("click", async (event) => {
     // First click asks "Really remove?", second click removes
     if (button.dataset.sure) {
       try {
-        await deleteDoc(doc(fs, "people", button.dataset.del));
+        await remove(ref(db, "people/" + button.dataset.del));
       } catch (e) {
         showMessage("Could not remove. Only the organizer can change the list.");
       }
@@ -435,9 +438,9 @@ $("addForm").addEventListener("submit", async (event) => {
 
   try {
     if (editId) {
-      await updateDoc(doc(fs, "people", editId), { name: name });
+      await update(ref(db, "people/" + editId), { name: name });
     } else {
-      await setDoc(doc(fs, "people", makeId(name)), { name: name, order: Date.now() });
+      await set(ref(db, "people/" + makeId(name)), { name: name, order: Date.now() });
     }
     resetForm();
   } catch (e) {
@@ -454,7 +457,7 @@ $("resetNo").addEventListener("click", () => { $("resetBox").hidden = true; });
 $("resetYes").addEventListener("click", async () => {
   $("resetBox").hidden = true;
   try {
-    await setDoc(doc(fs, "hat", "state"), { round: (hat.round || 1) + 1, taken: [], drew: {} });
+    await set(ref(db, "hat"), { round: (hat.round || 1) + 1 });
     showMessage("Every name is back in the hat.");
   } catch (e) {
     showMessage("Could not reset. Please try again.");
@@ -470,18 +473,19 @@ function startListening() {
   listening = true;
 
   // Family list - re-draws whenever the organizer changes it
-  onSnapshot(collection(fs, "people"), (snapshot) => {
-    people = snapshot.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
+  onValue(ref(db, "people"), (snap) => {
+    const all = snap.val() || {};
+    people = Object.keys(all)
+      .map((id) => ({ id: id, ...all[id] }))
       .sort((a, b) => (a.order || 0) - (b.order || 0));
     loaded.people = true;
     render();
   }, () => { problem = "Could not load the family list."; render(); });
 
   // The shared hat - re-draws whenever anyone draws
-  onSnapshot(doc(fs, "hat", "state"), (snap) => {
-    const h = snap.exists() ? snap.data() : {};
-    hat = { round: h.round || 1, taken: h.taken || [], drew: h.drew || {} };
+  onValue(ref(db, "hat"), (snap) => {
+    const h = snap.val() || {};
+    hat = { round: h.round || 1, taken: h.taken || {}, drew: h.drew || {} };
     loaded.hat = true;
     render();
   }, () => { problem = "Could not load the hat."; render(); });
@@ -491,9 +495,9 @@ let stopMine = null;
 
 function listenToMine() {
   if (stopMine) stopMine(); // stop listening to the old account's slip
-  stopMine = onSnapshot(doc(fs, "results", uid), (snap) => {
+  stopMine = onValue(ref(db, "results/" + uid), (snap) => {
     if (!busy) {
-      const d = snap.exists() ? snap.data() : {};
+      const d = snap.val() || {};
       myData = { me: d.me, round: d.round, target: d.secret ? unhideName(d.secret) : null };
     }
     loaded.mine = true;
@@ -504,14 +508,15 @@ function listenToMine() {
 function start() {
   render(); // show the empty hat straight away
 
-  if (!firebaseConfig.apiKey || firebaseConfig.apiKey === "PASTE_HERE") {
-    problem = "Almost there! Paste your Firebase settings into firebase-config.js.";
+  if (!firebaseConfig.apiKey || firebaseConfig.apiKey === "PASTE_HERE" ||
+      !firebaseConfig.databaseURL || firebaseConfig.databaseURL === "PASTE_HERE") {
+    problem = "Almost there! Paste your Firebase settings (including databaseURL) into firebase-config.js.";
     render();
     return;
   }
 
   const app = initializeApp(firebaseConfig);
-  fs = getFirestore(app);
+  db = getDatabase(app);
   auth = getAuth(app);
 
   // Runs on page load and whenever someone signs in or out

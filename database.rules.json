@@ -1,0 +1,18 @@
+{
+  "rules": {
+    "people": {
+      ".read": "auth != null",
+      ".write": "auth != null && auth.token.email == 'lindaestra2002@gmail.com'"
+    },
+    "hat": {
+      ".read": "auth != null",
+      ".write": "auth != null"
+    },
+    "results": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && auth.uid == $uid"
+      }
+    }
+  }
+}

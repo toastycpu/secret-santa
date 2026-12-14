@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Family Secret Santa</title>
+
+  <!-- Fonts from Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Nunito+Sans:opsz,wght@6..12,400;6..12,700&family=Caveat:wght@600&display=swap" rel="stylesheet">
+
+  <!-- Our styles -->
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- ===== Main area: title, hat, and the draw ===== -->
+  <main class="band">
+    <div class="wrap">
+      <h1>Family Secret Santa</h1>
+      <p class="lead">Reach into the hat and draw the name of the person you'll give a gift to. Once a name is drawn, it leaves the hat for good.</p>
+
+      <!-- The hat, drawn with SVG shapes -->
+      <svg class="hat" id="hat" viewBox="0 0 400 360" role="img" aria-label="A top hat full of name slips">
+        <defs>
+          <!-- Red shading for the hat body and brim -->
+          <linearGradient id="crownColour" x1="0" x2="1">
+            <stop offset="0" stop-color="#7d0b1d"/>
+            <stop offset=".35" stop-color="#d5142f"/>
+            <stop offset=".6" stop-color="#c8102e"/>
+            <stop offset="1" stop-color="#6e0a1a"/>
+          </linearGradient>
+          <linearGradient id="brimColour" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0" stop-color="#b3112b"/>
+            <stop offset="1" stop-color="#5e0816"/>
+          </linearGradient>
+        </defs>
+
+        <!-- Shadow on the ground -->
+        <ellipse cx="200" cy="334" rx="160" ry="18" fill="#000" opacity=".3"/>
+
+        <!-- Brim -->
+        <ellipse cx="200" cy="300" rx="165" ry="34" fill="url(#brimColour)"/>
+        <ellipse cx="200" cy="294" rx="150" ry="26" fill="#a50f26" opacity=".6"/>
+
+        <!-- Dark opening at the top -->
+        <ellipse cx="200" cy="110" rx="112" ry="25" fill="#2a0409"/>
+
+        <!-- Paper slips: script.js fills this group in, one slip per name left -->
+        <g id="slips"></g>
+
+        <!-- Hat body (drawn after the slips so it hides their bottoms) -->
+        <path d="M88 110 A112 25 0 0 0 312 110 L300 296 Q200 322 100 296 Z" fill="url(#crownColour)"/>
+
+        <!-- Gold band -->
+        <path d="M100 236 Q200 260 304 236 L301 280 Q200 304 99 280 Z" fill="#e8b04a"/>
+        <path d="M100 236 Q200 260 304 236 L303 246 Q200 270 100 246 Z" fill="#fff" opacity=".25"/>
+
+        <!-- Holly: two leaves and three berries -->
+        <g transform="translate(140 258)">
+          <path d="M0 0 C-14 -18 -34 -14 -44 -4 C-34 -4 -30 6 -36 12 C-22 10 -12 14 -8 20 Z" fill="#1f6b43"/>
+          <path d="M0 0 C14 -18 34 -14 44 -4 C34 -4 30 6 36 12 C22 10 12 14 8 20 Z" fill="#2b8a57"/>
+          <circle cx="-6" cy="-6" r="7" fill="#d11a35"/>
+          <circle cx="7" cy="-7" r="7" fill="#e0233f"/>
+          <circle cx="0" cy="4" r="7" fill="#b5122b"/>
+          <circle cx="-8" cy="-8" r="2" fill="#fff" opacity=".7"/>
+          <circle cx="5" cy="-9" r="2" fill="#fff" opacity=".7"/>
+        </g>
+
+        <!-- Shine on the left side -->
+        <path d="M108 120 Q118 200 112 236" stroke="#fff" stroke-width="6" opacity=".12" fill="none" stroke-linecap="round"/>
+      </svg>
+
+      <p class="left" id="left">Getting the hat ready…</p>
+
+      <!-- script.js puts "Who are you?", the draw button, or your slip here -->
+      <div id="stage"></div>
+
+      <p class="msg" id="msg" role="status" aria-live="polite"></p>
+    </div>
+  </main>
+
+  <!-- ===== Organizer area (only the organizer sees it) ===== -->
+  <section class="band admin" id="admin" hidden>
+    <div class="wrap">
+      <h2>Organizer</h2>
+      <p class="note" style="margin:0 0 8px">You're signed in as the organizer. Add the first name of everyone taking part. Each person sees only their own slip.</p>
+
+      <div id="prog"></div>  <!-- progress bar -->
+      <div id="list"></div>  <!-- list of people -->
+
+      <form id="addForm">
+        <label for="pName" id="formTitle">Add a person</label>
+        <input id="pName" maxlength="40" placeholder="First Name" autocomplete="off">
+
+        <div class="btns">
+          <button type="submit" id="saveBtn">Add to the hat</button>
+          <button type="button" class="ghost" id="cancelEdit" hidden>Cancel</button>
+        </div>
+      </form>
+
+      <div class="btns" style="margin-top:28px">
+        <button type="button" class="ghost" id="resetBtn">Put every name back in the hat</button>
+      </div>
+      <div class="confirm" id="resetBox" hidden>
+        <p style="margin:0 0 10px">This clears every draw so the whole family draws again. Are you sure?</p>
+        <div class="btns">
+          <button type="button" id="resetYes">Yes, start over</button>
+          <button type="button" class="ghost" id="resetNo">Keep the draws</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Small sign-in link for the organizer (hidden once signed in) -->
+  <footer class="wrap" style="padding:0 16px 32px">
+    <button type="button" class="linky" id="organizerLogin">Organizer sign in</button>
+  </footer>
+
+  <!-- Our behaviour. type="module" lets script.js load Firebase with "import". -->
+  <script type="module" src="script.js"></script>
+</body>
+</html>

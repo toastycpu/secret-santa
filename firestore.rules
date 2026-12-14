@@ -1,0 +1,39 @@
+// ============================================================
+// Firestore security rules - who may read and write what.
+//
+// Copy ALL of this into: Firebase console -> Firestore Database -> Rules,
+// replace ORGANIZER_EMAIL_HERE with the Google email YOU will sign in with,
+// then click Publish.
+// (Change the email only in the console, not in this file, since this
+//  file gets uploaded with your website.)
+// ============================================================
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOrganizer() {
+      return signedIn() && request.auth.token.email == "ORGANIZER_EMAIL_HERE";
+    }
+
+    // The family list: everyone reads, only the organizer edits
+    match /people/{personId} {
+      allow read: if signedIn();
+      allow write: if isOrganizer();
+    }
+
+    // The hat itself (which names are gone, who has drawn): everyone shares it
+    match /hat/{docId} {
+      allow read, write: if signedIn();
+    }
+
+    // Each person's own slip: only that person can read or write it
+    match /results/{userId} {
+      allow read, write: if signedIn() && request.auth.uid == userId;
+    }
+  }
+}

@@ -1,0 +1,341 @@
+/* ============================================================
+   Family Secret Santa - styles
+   Colours: pine green background, cranberry red hat,
+   gold band, paper-white slips.
+   ============================================================ */
+
+/* ---------- Colour variables (change them here, used everywhere) ---------- */
+:root {
+  color-scheme: dark;
+  --bg: #0f2e22;      /* pine green page background */
+  --bg2: #143a2b;     /* slightly lighter green for the organizer area */
+  --ink: #f3efe6;     /* main text colour */
+  --soft: #b9cbbf;    /* softer grey-green text */
+  --red: #c8102e;     /* cranberry red (buttons, hat) */
+  --red2: #8e0d22;    /* darker red (button shadow) */
+  --gold: #e8b04a;    /* gold accent */
+  --paper: #fbf8f1;   /* paper slip colour */
+}
+
+/* ---------- Page basics ---------- */
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(ellipse at 50% 0, #1d4a37, var(--bg) 60%) fixed;
+  color: var(--ink);
+  font: 16px/1.55 "Nunito Sans", system-ui, sans-serif;
+  overflow-x: clip;
+}
+
+/* A "band" is a full-width section with padding */
+.band {
+  padding: clamp(28px, 4vw, 56px) max(5vw, 16px);
+}
+
+/* Centres the content in a column no wider than 720px */
+.wrap {
+  max-width: 720px;
+  margin: 0 auto;
+  text-align: center;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ---------- Text ---------- */
+h1 {
+  font: 400 clamp(34px, 6vw, 52px)/1.05 "Young Serif", Georgia, serif;
+  margin: 0 0 8px;
+  text-wrap: balance;
+}
+
+h2 {
+  font: 400 26px/1.15 "Young Serif", Georgia, serif;
+  margin: 0 0 10px;
+}
+
+.lead {
+  color: var(--soft);
+  margin: 0 auto 8px;
+  max-width: 52ch;
+}
+
+.note {
+  font-size: 14px;
+  color: var(--soft);
+  margin: 12px auto 0;
+  max-width: 52ch;
+}
+
+/* Status messages (e.g. "The hat got stuck") */
+.msg {
+  min-height: 24px;
+  color: var(--gold);
+  font-weight: 700;
+  margin: 8px 0;
+}
+
+/* "7 names left in the hat" */
+.left {
+  font-weight: 700;
+  color: var(--gold);
+  margin: 4px 0 18px;
+}
+
+/* ---------- The hat picture ---------- */
+.hat {
+  display: block;
+  width: min(420px, 88vw);
+  aspect-ratio: 400 / 360;
+  margin: 8px auto 0;
+}
+
+/* The wiggle when someone reaches in */
+.hat.shake {
+  animation: shake 0.9s ease-in-out;
+}
+
+@keyframes shake {
+  0%, 100% { transform: rotate(0); }
+  20%      { transform: rotate(-5deg); }
+  40%      { transform: rotate(4deg); }
+  60%      { transform: rotate(-3deg); }
+  80%      { transform: rotate(2deg); }
+}
+
+/* ---------- Buttons ---------- */
+button {
+  font: 700 16px/1 "Nunito Sans", sans-serif;
+  min-height: 48px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  background: var(--red);
+  color: #fff;
+  box-shadow: 0 4px 0 var(--red2);
+}
+
+button:hover {
+  filter: brightness(1.08);
+}
+
+button:active {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 var(--red2);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Gold outline when you tab to something with the keyboard */
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+
+/* See-through button with a thin border */
+button.ghost {
+  background: transparent;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 2px #ffffff40;
+}
+
+button.small {
+  min-height: 44px;
+  padding: 0 16px;
+  font-size: 15px;
+}
+
+/* Button that looks like a link ("Not Grandma?") */
+.linky {
+  background: none;
+  box-shadow: none;
+  color: var(--soft);
+  text-decoration: underline;
+  padding: 0 8px;
+  min-height: 44px;
+  font-weight: 400;
+}
+
+.btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+/* ---------- "Who are you?" name buttons ---------- */
+.who {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin: 18px 0;
+}
+
+.who button {
+  background: var(--paper);
+  color: #2a1d14;
+  box-shadow: 0 3px 0 #c9bfae;
+  font-family: "Caveat", cursive;
+  font-size: 26px;
+  min-height: 52px;
+}
+
+.who button:disabled {
+  text-decoration: line-through;
+}
+
+/* ---------- The paper slip you draw ---------- */
+.slip {
+  background: var(--paper);
+  color: #2a1d14;
+  border-radius: 6px;
+  padding: 26px 22px;
+  margin: 16px auto;
+  max-width: 520px;
+  box-shadow: 0 18px 40px #0007;
+  text-align: left;
+  transform-origin: 50% 0;
+}
+
+/* The slip "unfolds" when it first appears */
+.slip.open {
+  animation: unfold 0.7s cubic-bezier(0.2, 0.8, 0.3, 1.2);
+}
+
+@keyframes unfold {
+  from { transform: scaleY(0.05) rotate(-4deg); opacity: 0; }
+  to   { transform: none; opacity: 1; }
+}
+
+.slip .to {
+  font-size: 15px;
+  color: #6b5a4a;
+  margin: 0;
+}
+
+/* The big handwritten name */
+.slip .nm {
+  font: 600 clamp(44px, 9vw, 64px)/1 "Caveat", cursive;
+  color: var(--red);
+  margin: 4px 0 0;
+}
+
+/* ---------- Organizer section ---------- */
+.admin {
+  background: var(--bg2);
+  border-top: 1px solid #ffffff18;
+}
+
+.admin .wrap {
+  text-align: left;
+}
+
+/* Progress bar */
+.prog {
+  height: 12px;
+  border-radius: 99px;
+  background: #ffffff1a;
+  overflow: hidden;
+  margin: 6px 0 4px;
+}
+
+.prog i {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+}
+
+/* One person in the organizer list */
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 14px 0;
+  border-bottom: 1px solid #ffffff14;
+}
+
+.row b {
+  font-size: 17px;
+}
+
+.tag {
+  font-size: 13px;
+  color: var(--soft);
+  margin-left: 6px;
+}
+
+.tag.done {
+  color: var(--gold);
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 6px;
+}
+
+/* Form fields */
+label {
+  display: block;
+  font-weight: 700;
+  margin: 12px 0 4px;
+}
+
+input,
+textarea {
+  width: 100%;
+  font: 16px/1.4 "Nunito Sans", sans-serif;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid #ffffff30;
+  background: #0b241a;
+  color: var(--ink);
+}
+
+textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+/* "Are you sure?" box for the reset */
+.confirm {
+  background: #5a1220;
+  border-radius: 8px;
+  padding: 14px;
+  margin-top: 12px;
+}
+
+/* ---------- Special cases ---------- */
+
+/* People who turned off animations in their device settings */
+@media (prefers-reduced-motion: reduce) {
+  .hat.shake,
+  .slip.open {
+    animation: none;
+  }
+}
+
+/* Phones: stack the organizer rows */
+@media (max-width: 600px) {
+  .row {
+    grid-template-columns: 1fr;
+  }
+  .acts {
+    justify-content: start;
+  }
+}

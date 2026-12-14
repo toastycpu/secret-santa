@@ -1,0 +1,516 @@
+// ============================================================
+// Family Secret Santa - behaviour (Firebase version)
+//
+// Where the data lives (Firestore database):
+//   people/<id>     -> { name, order }              one doc per person (organizer edits)
+//   hat/state       -> { round, taken: [ids], drew: { personId: uid } }
+//                      the shared hat: which names are gone, who has drawn
+//   results/<uid>   -> { me, target, round }        MY private slip (only I can read it)
+//
+// Everyone is signed in "anonymously" (no account needed) so each
+// browser gets its own id (uid). The organizer signs in with Google.
+// ============================================================
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {
+  getAuth, signInAnonymously, onAuthStateChanged,
+  GoogleAuthProvider, linkWithPopup, signInWithPopup,
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {
+  getFirestore, collection, doc, onSnapshot,
+  setDoc, updateDoc, deleteDoc, runTransaction,
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { firebaseConfig } from "./firebase-config.js";
+
+// ---------- Small helpers ----------
+
+function $(id) {
+  return document.getElementById(id);
+}
+
+// Makes text safe to put inside HTML (so a name like "<b>" can't break the page)
+function esc(text) {
+  const swaps = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  return String(text ?? "").replace(/[&<>"']/g, (c) => swaps[c]);
+}
+
+function showMessage(text) {
+  $("msg").textContent = text || "";
+}
+
+// ---------- State (everything the page knows right now) ----------
+
+let fs = null;          // the Firestore database
+let auth = null;        // Firebase sign-in
+let uid = null;         // the id of this browser / person
+let isAdmin = false;    // true once the organizer signed in with Google
+let people = [];        // [{ id, name, order }, ...]
+let hat = { round: 1, taken: [], drew: {} };
+let myData = {};        // my private slip: { me, target, round }
+let busy = false;       // true while a draw or save is happening
+let editId = null;      // which person the organizer is editing
+let justDrew = false;   // true right after a draw, to play the unfold animation
+let problem = "";       // a message to show instead of the page (setup problems)
+
+// We wait until all three kinds of data have loaded before showing anything
+const loaded = { people: false, hat: false, mine: false };
+
+function findPerson(id) {
+  return people.find((p) => p.id === id);
+}
+
+function nameOf(id) {
+  return findPerson(id)?.name || "Someone";
+}
+
+function isTaken(id) {
+  return hat.taken.includes(id);
+}
+
+// ---------- Drawing the slips in the hat ----------
+
+function drawSlips() {
+  const namesLeft = people.filter((p) => !isTaken(p.id)).length;
+  const slipCount = Math.min(namesLeft, 9); // never draw more than 9 slips
+  let svg = "";
+
+  for (let i = 0; i < slipCount; i++) {
+    // Spread the slips across the hat opening with slightly different heights and tilts
+    const x = 128 + (slipCount < 2 ? 72 : i * (144 / (slipCount - 1)));
+    const y = 48 + ((i * 37) % 5) * 8;
+    const tilt = ((i * 53) % 25) - 12;
+    svg += `
+      <g transform="rotate(${tilt} ${x} ${y + 40})">
+        <rect x="${x - 15}" y="${y}" width="30" height="80" rx="3" fill="#fbf8f1"/>
+        <path d="M${x - 8} ${y + 14}h16M${x - 8} ${y + 22}h12" stroke="#c9bfae" stroke-width="2"/>
+      </g>`;
+  }
+  $("slips").innerHTML = svg;
+
+  if (people.length === 0) {
+    $("left").textContent = "The hat is empty for now";
+  } else if (namesLeft === 1) {
+    $("left").textContent = "1 name left in the hat";
+  } else {
+    $("left").textContent = namesLeft + " names left in the hat";
+  }
+}
+
+// ---------- Which screen should I see? ----------
+// "who"  -> I haven't said who I am yet
+// "draw" -> I know who I am but haven't drawn
+// "done" -> I've drawn, show my slip
+
+function whichScreen() {
+  if (!myData.me || !findPerson(myData.me)) return "who";
+
+  const drewAs = hat.drew[myData.me];
+  const slipStillValid =
+    drewAs === uid &&
+    myData.target &&
+    myData.round === hat.round &&
+    isTaken(myData.target);
+
+  if (slipStillValid) return "done";
+  if (drewAs && drewAs !== uid) return "who"; // someone else already drew as this name
+  return "draw";
+}
+
+// ---------- Draw the whole page from the state ----------
+
+function render() {
+  drawSlips();
+  const stage = $("stage");
+
+  if (problem) {
+    stage.innerHTML = `<p class="note">${esc(problem)}</p>`;
+    return;
+  }
+
+  // Still loading
+  if (!(loaded.people && loaded.hat && loaded.mine)) {
+    stage.innerHTML = "";
+    renderAdmin();
+    return;
+  }
+
+  // Nobody in the hat yet
+  if (people.length === 0) {
+    stage.innerHTML = isAdmin
+      ? `<p class="note">Add the family below and the hat will fill up.</p>`
+      : `<p class="note">The organizer hasn't put any names in the hat yet. Check back soon!</p>`;
+    renderAdmin();
+    return;
+  }
+
+  const screen = whichScreen();
+
+  if (screen === "who") {
+    const buttons = people.map((p) => {
+      const claimedBySomeoneElse = hat.drew[p.id] && hat.drew[p.id] !== uid;
+      return `<button type="button" data-me="${esc(p.id)}" ${claimedBySomeoneElse ? 'disabled title="Already taken"' : ""}>${esc(p.name)}</button>`;
+    });
+    stage.innerHTML = `
+      <h2>First, who are you?</h2>
+      <div class="who">${buttons.join("")}</div>`;
+  }
+
+  if (screen === "draw") {
+    const me = esc(nameOf(myData.me));
+    stage.innerHTML = `
+      <h2>Hi ${me}!</h2>
+      <p class="lead">Ready? You can't draw your own name.</p>
+      <div class="btns" style="justify-content:center">
+        <button type="button" id="drawBtn" ${busy ? "disabled" : ""}>${busy ? "Rummaging…" : "Reach into the hat"}</button>
+      </div>
+      <p><button type="button" class="linky" id="notMe">Not ${me}?</button></p>`;
+  }
+
+  if (screen === "done") {
+    const target = findPerson(myData.target);
+    stage.innerHTML = `
+      <div class="slip ${justDrew ? "open" : ""}">
+        <p class="to">${esc(nameOf(myData.me))}, you're Secret Santa for</p>
+        <p class="nm">${esc(target?.name || "Someone")}</p>
+      </div>
+      <p class="note">Keep it secret! Come back to this page any time <b>on this same phone or computer</b> to see your slip again.</p>`;
+    justDrew = false;
+  }
+
+  renderAdmin();
+}
+
+// ---------- Organizer section ----------
+
+function renderAdmin() {
+  $("admin").hidden = !isAdmin;
+  $("organizerLogin").hidden = isAdmin;
+  if (!isAdmin) return;
+
+  const total = people.length;
+  const doneCount = people.filter((p) => hat.drew[p.id]).length;
+
+  $("prog").innerHTML = total
+    ? `<p style="margin:0"><b>${doneCount} of ${total}</b> have drawn</p>
+       <div class="prog"><i style="width:${(doneCount / total) * 100}%"></i></div>`
+    : "";
+
+  $("list").innerHTML = people.map((p) => `
+    <div class="row">
+      <div>
+        <b>${esc(p.name)}</b>
+        <span class="tag ${hat.drew[p.id] ? "done" : ""}">${hat.drew[p.id] ? "has drawn" : "not drawn yet"}</span>
+      </div>
+      <div class="acts">
+        <button type="button" class="ghost small" data-edit="${esc(p.id)}">Edit</button>
+        <button type="button" class="ghost small" data-del="${esc(p.id)}">Remove</button>
+      </div>
+    </div>`).join("");
+}
+
+// Turns "Aunt May" into "aunt-may" (and "aunt-may-2" if that's taken)
+function makeId(name) {
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "p";
+  let id = base;
+  let n = 2;
+  while (findPerson(id) && id !== editId) {
+    id = base + "-" + n++;
+  }
+  return id;
+}
+
+// ---------- Saving my private slip ----------
+
+async function saveMine(data) {
+  myData = data;
+  await setDoc(doc(fs, "results", uid), data);
+}
+
+// "Who are you?" -> I tapped my name
+async function chooseMe(personId) {
+  if (busy) return;
+  if (hat.drew[personId] && hat.drew[personId] !== uid) {
+    showMessage("That name has already been claimed.");
+    return;
+  }
+  busy = true;
+  showMessage("");
+  try {
+    await saveMine({ me: personId });
+  } catch (e) {
+    showMessage("Could not save that. Please try again.");
+  }
+  busy = false;
+  render();
+}
+
+// ---------- The draw! ----------
+// A "transaction" reads the hat and changes it in one go. If two people
+// draw at the same moment, Firebase makes one of them wait and try again,
+// so the same name can never be drawn twice.
+
+async function drawName() {
+  if (busy) return;
+  busy = true;
+  showMessage("");
+  render();
+
+  // Restart the wiggle animation
+  const hatPic = $("hat");
+  hatPic.classList.remove("shake");
+  void hatPic.getBoundingClientRect(); // forces the browser to notice the removal
+  hatPic.classList.add("shake");
+
+  const me = myData.me;
+  const hatRef = doc(fs, "hat", "state");
+
+  try {
+    const result = await runTransaction(fs, async (tx) => {
+      const snap = await tx.get(hatRef);
+      const h = snap.exists() ? snap.data() : {};
+      const round = h.round || 1;
+      const takenNow = h.taken || [];
+      const drewNow = h.drew || {};
+
+      if (drewNow[me] && drewNow[me] !== uid) throw new Error("claimed");
+
+      // Names I can draw: still in the hat and not me
+      let options = people
+        .filter((p) => !takenNow.includes(p.id) && p.id !== me)
+        .map((p) => p.id);
+
+      // If only ONE other person still has to draw, and their name is in the hat,
+      // I must take it - otherwise they'd be left with only their own name.
+      const othersWaiting = people.filter((p) => !drewNow[p.id] && p.id !== me).map((p) => p.id);
+      if (othersWaiting.length === 1 && options.includes(othersWaiting[0])) {
+        options = [othersWaiting[0]];
+      }
+
+      if (options.length === 0) {
+        const anyLeft = people.some((p) => !takenNow.includes(p.id));
+        throw new Error(anyLeft ? "onlyme" : "empty");
+      }
+
+      // Pick a random slip
+      const pick = options[Math.floor(Math.random() * options.length)];
+
+      tx.set(hatRef, {
+        round: round,
+        taken: [...takenNow, pick],
+        drew: { ...drewNow, [me]: uid },
+      });
+      tx.set(doc(fs, "results", uid), { me: me, target: pick, round: round });
+      return { pick, round };
+    });
+
+    myData = { me: me, target: result.pick, round: result.round };
+    justDrew = true;
+  } catch (e) {
+    if (e.message === "claimed") showMessage("Someone already drew as " + nameOf(me) + ".");
+    else if (e.message === "onlyme") showMessage("Only your own name is left in the hat! Ask the organizer to start over.");
+    else if (e.message === "empty") showMessage("The hat is empty!");
+    else showMessage("The hat got stuck. Please try again.");
+  }
+
+  busy = false;
+  render();
+}
+
+// ---------- Clicks on the main area ----------
+
+$("stage").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+
+  if (button.dataset.me) {
+    chooseMe(button.dataset.me);
+  } else if (button.id === "drawBtn") {
+    drawName();
+  } else if (button.id === "notMe") {
+    saveMine({}).catch(() => {});
+    render();
+  }
+});
+
+// ---------- Organizer: sign in with Google ----------
+
+$("organizerLogin").addEventListener("click", async () => {
+  const provider = new GoogleAuthProvider();
+  try {
+    // Turn this browser's anonymous account into a Google one (keeps the same uid,
+    // so if the organizer already picked their name, they don't lose it)
+    await linkWithPopup(auth.currentUser, provider);
+  } catch (e) {
+    if (e.code === "auth/credential-already-in-use" || e.code === "auth/provider-already-linked") {
+      try {
+        await signInWithPopup(auth, provider);
+      } catch (e2) {
+        showMessage("Sign-in did not work. Please try again.");
+        return;
+      }
+    } else if (e.code !== "auth/popup-closed-by-user") {
+      showMessage("Sign-in did not work. Please try again.");
+      return;
+    } else {
+      return;
+    }
+  }
+});
+
+// ---------- Organizer: edit / remove ----------
+
+$("list").addEventListener("click", async (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+
+  if (button.dataset.edit) {
+    const p = findPerson(button.dataset.edit);
+    editId = p.id;
+    $("pName").value = p.name;
+    $("formTitle").textContent = "Edit " + p.name;
+    $("saveBtn").textContent = "Save changes";
+    $("cancelEdit").hidden = false;
+    $("pName").focus();
+  }
+
+  if (button.dataset.del) {
+    // First click asks "Really remove?", second click removes
+    if (button.dataset.sure) {
+      try {
+        await deleteDoc(doc(fs, "people", button.dataset.del));
+      } catch (e) {
+        showMessage("Could not remove. Only the organizer can change the list.");
+      }
+    } else {
+      button.dataset.sure = "1";
+      button.textContent = "Really remove?";
+    }
+  }
+});
+
+function resetForm() {
+  editId = null;
+  $("addForm").reset();
+  $("formTitle").textContent = "Add a person";
+  $("saveBtn").textContent = "Add to the hat";
+  $("cancelEdit").hidden = true;
+}
+
+$("cancelEdit").addEventListener("click", resetForm);
+
+// ---------- Organizer: add / save a person ----------
+
+$("addForm").addEventListener("submit", async (event) => {
+  event.preventDefault(); // stop the browser from reloading the page
+
+  const name = $("pName").value.trim();
+  if (!name) {
+    $("pName").focus();
+    return;
+  }
+
+  try {
+    if (editId) {
+      await updateDoc(doc(fs, "people", editId), { name: name });
+    } else {
+      await setDoc(doc(fs, "people", makeId(name)), { name: name, order: Date.now() });
+    }
+    resetForm();
+  } catch (e) {
+    showMessage("Could not save. Only the organizer can change the list.");
+  }
+});
+
+// ---------- Organizer: start over ----------
+// Empties the hat and starts a new "round", so everyone's old slip stops counting.
+
+$("resetBtn").addEventListener("click", () => { $("resetBox").hidden = false; });
+$("resetNo").addEventListener("click", () => { $("resetBox").hidden = true; });
+
+$("resetYes").addEventListener("click", async () => {
+  $("resetBox").hidden = true;
+  try {
+    await setDoc(doc(fs, "hat", "state"), { round: (hat.round || 1) + 1, taken: [], drew: {} });
+    showMessage("Every name is back in the hat.");
+  } catch (e) {
+    showMessage("Could not reset. Please try again.");
+  }
+});
+
+// ---------- Connect to Firebase and listen for changes ----------
+
+let listening = false;
+
+function startListening() {
+  if (listening) return;
+  listening = true;
+
+  // Family list - re-draws whenever the organizer changes it
+  onSnapshot(collection(fs, "people"), (snapshot) => {
+    people = snapshot.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (a.order || 0) - (b.order || 0));
+    loaded.people = true;
+    render();
+  }, () => { problem = "Could not load the family list."; render(); });
+
+  // The shared hat - re-draws whenever anyone draws
+  onSnapshot(doc(fs, "hat", "state"), (snap) => {
+    const h = snap.exists() ? snap.data() : {};
+    hat = { round: h.round || 1, taken: h.taken || [], drew: h.drew || {} };
+    loaded.hat = true;
+    render();
+  }, () => { problem = "Could not load the hat."; render(); });
+}
+
+let stopMine = null;
+
+function listenToMine() {
+  if (stopMine) stopMine(); // stop listening to the old account's slip
+  stopMine = onSnapshot(doc(fs, "results", uid), (snap) => {
+    if (!busy) myData = snap.exists() ? { ...snap.data() } : {};
+    loaded.mine = true;
+    render();
+  }, () => { myData = {}; loaded.mine = true; render(); });
+}
+
+function start() {
+  render(); // show the empty hat straight away
+
+  if (!firebaseConfig.apiKey || firebaseConfig.apiKey === "PASTE_HERE") {
+    problem = "Almost there! Paste your Firebase settings into firebase-config.js.";
+    render();
+    return;
+  }
+
+  const app = initializeApp(firebaseConfig);
+  fs = getFirestore(app);
+  auth = getAuth(app);
+
+  // Runs on page load and whenever someone signs in or out
+  onAuthStateChanged(auth, (user) => {
+    if (!user) {
+      // Nobody signed in yet: sign in anonymously (no account, no password)
+      signInAnonymously(auth).catch(() => {
+        problem = "Could not connect. Check your internet and reload the page.";
+        render();
+      });
+      return;
+    }
+
+    const uidChanged = uid !== user.uid;
+    uid = user.uid;
+    // Anyone signed in with Google sees the organizer tools.
+    // The security rules make sure only YOUR email can actually change anything.
+    isAdmin = !user.isAnonymous;
+
+    startListening();
+    if (uidChanged) {
+      loaded.mine = false;
+      listenToMine();
+    }
+    render();
+  });
+}
+
+start();

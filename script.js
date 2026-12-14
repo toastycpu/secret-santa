@@ -5,7 +5,8 @@
 //   people/<id>     -> { name, order }              one doc per person (organizer edits)
 //   hat/state       -> { round, taken: [ids], drew: { personId: uid } }
 //                      the shared hat: which names are gone, who has drawn
-//   results/<uid>   -> { me, target, round }        MY private slip (only I can read it)
+//   results/<uid>   -> { me, secret, round }        MY private slip (only I can read it;
+//                                                   "secret" is the drawn name, disguised)
 //
 // Everyone is signed in "anonymously" (no account needed) so each
 // browser gets its own id (uid). The organizer signs in with Google.
@@ -36,6 +37,23 @@ function esc(text) {
 
 function showMessage(text) {
   $("msg").textContent = text || "";
+}
+
+// Disguises a drawn name before saving it, so nobody (not even the organizer
+// looking in the Firebase console) can spot who got whom at a glance.
+// It's a disguise against accidental spoilers, not a real lock.
+function hideName(id) {
+  const noise = Math.random().toString(36).slice(2, 8);
+  return btoa(noise + ":" + id).split("").reverse().join("");
+}
+
+function unhideName(secret) {
+  try {
+    const text = atob(String(secret).split("").reverse().join(""));
+    return text.slice(text.indexOf(":") + 1);
+  } catch (e) {
+    return null;
+  }
 }
 
 // ---------- State (everything the page knows right now) ----------
@@ -294,12 +312,18 @@ async function drawName() {
       // Pick a random slip
       const pick = options[Math.floor(Math.random() * options.length)];
 
+      // Put the drawn name back in the list at a random spot, so the order
+      // of the list doesn't give away who drew it
+      const newTaken = [...takenNow];
+      newTaken.splice(Math.floor(Math.random() * (newTaken.length + 1)), 0, pick);
+
       tx.set(hatRef, {
         round: round,
-        taken: [...takenNow, pick],
+        taken: newTaken,
         drew: { ...drewNow, [me]: uid },
       });
-      tx.set(doc(fs, "results", uid), { me: me, target: pick, round: round });
+      // My slip is saved disguised (see hideName)
+      tx.set(doc(fs, "results", uid), { me: me, secret: hideName(pick), round: round });
       return { pick, round };
     });
 
@@ -468,7 +492,10 @@ let stopMine = null;
 function listenToMine() {
   if (stopMine) stopMine(); // stop listening to the old account's slip
   stopMine = onSnapshot(doc(fs, "results", uid), (snap) => {
-    if (!busy) myData = snap.exists() ? { ...snap.data() } : {};
+    if (!busy) {
+      const d = snap.exists() ? snap.data() : {};
+      myData = { me: d.me, round: d.round, target: d.secret ? unhideName(d.secret) : null };
+    }
     loaded.mine = true;
     render();
   }, () => { myData = {}; loaded.mine = true; render(); });

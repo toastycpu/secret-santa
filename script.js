@@ -129,6 +129,9 @@ function whichScreen() {
     myData.round === hat.round &&
     isTaken(myData.target);
 
+  // The person I drew was removed from the list by the organizer -> draw again
+  if (slipStillValid && !findPerson(myData.target)) return "redraw";
+
   if (slipStillValid) return "done";
   if (drewAs && drewAs !== uid) return "who"; // someone else already drew as this name
   return "draw";
@@ -173,11 +176,14 @@ function render() {
       <div class="who">${buttons.join("")}</div>`;
   }
 
-  if (screen === "draw") {
+  if (screen === "draw" || screen === "redraw") {
     const me = esc(nameOf(myData.me));
+    const lead = screen === "redraw"
+      ? "The person you drew isn't taking part anymore, so please draw again."
+      : "Ready? You can't draw your own name.";
     stage.innerHTML = `
       <h2>Hi ${me}!</h2>
-      <p class="lead">Ready? You can't draw your own name.</p>
+      <p class="lead">${lead}</p>
       <div class="btns" style="justify-content:center">
         <button type="button" id="drawBtn" ${busy ? "disabled" : ""}>${busy ? "Rummaging…" : "Reach into the hat"}</button>
       </div>

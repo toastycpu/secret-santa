@@ -227,6 +227,7 @@ function renderAdmin() {
         <span class="tag ${hat.drew[p.id] ? "done" : ""}">${hat.drew[p.id] ? "has drawn" : "not drawn yet"}</span>
       </div>
       <div class="acts">
+        ${hat.drew[p.id] ? `<button type="button" class="ghost small" data-redo="${esc(p.id)}">Let draw again</button>` : ""}
         <button type="button" class="ghost small" data-edit="${esc(p.id)}">Edit</button>
         <button type="button" class="ghost small" data-del="${esc(p.id)}">Remove</button>
       </div>
@@ -431,6 +432,22 @@ $("list").addEventListener("click", async (event) => {
     $("saveBtn").textContent = "Save changes";
     $("cancelEdit").hidden = false;
     $("pName").focus();
+  }
+
+  if (button.dataset.redo) {
+    // Lets this person draw again (e.g. the name they drew was removed).
+    // First click shows a warning, second click does it.
+    if (button.dataset.sure) {
+      try {
+        await remove(ref(db, "hat/drew/" + button.dataset.redo));
+        showMessage(nameOf(button.dataset.redo) + " can draw again now.");
+      } catch (e) {
+        showMessage("Could not do that. Please try again.");
+      }
+    } else {
+      button.dataset.sure = "1";
+      button.textContent = "Sure? Only if their name was removed";
+    }
   }
 
   if (button.dataset.del) {
